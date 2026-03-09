@@ -1,36 +1,108 @@
+import { useEffect, useState } from 'react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   BarChart, Bar, ComposedChart, Area
 } from "recharts";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Loader2, AlertCircle } from "lucide-react";
 import WaveDecoration from "./WaveDecoration";
+import { tradingAPI } from "../services/trading.api";
+import { EMADataPoint, OptimalParams } from "../models/trading.model";
+import { useTradingFilter } from "../context/TradingFilterContext";
 
-// Mock EMA/Price data
-const emaData = Array.from({ length: 60 }, (_, i) => {
-  const base = 150 + Math.sin(i / 5) * 80 + Math.random() * 30;
-  return {
-    idx: i,
-    price: Math.round(base),
-    emaShort: Math.round(base + Math.sin(i / 3) * 15),
-    emaLong: Math.round(base + Math.cos(i / 4) * 20),
-  };
-});
-
-// Mock MACD data
-const macdData = Array.from({ length: 60 }, (_, i) => ({
-  idx: i,
-  macd: Math.sin(i / 4) * 15 + Math.random() * 5 - 2.5,
-  signal: Math.sin(i / 4 + 0.5) * 12,
-  histogram: Math.sin(i / 4) * 3 + Math.random() * 2 - 1,
-}));
-
-const indicators = [
-  { name: "EMA Short", value: 28 },
-  { name: "EMA Long", value: 16 },
-  { name: "MACD Signal", value: 18 },
-];
+interface ChartData extends EMADataPoint {
+  idx: number; // For X-axis display
+}
 
 const BestStrategy = () => {
+  const { ticker, startDate, endDate } = useTradingFilter();
+  const [emaData, setEmaData] = useState<ChartData[]>([]);
+  const [macdData, setMacdData] = useState<ChartData[]>([]);
+  const [indicators, setIndicators] = useState<{ name: string; value: number }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        setLoading(true);
+        setError(null);
+
+        // Fetch EMA calculation data from API
+        const response = await tradingAPI.getEMACalculationData(
+          ticker,
+          startDate,
+          endDate
+        );
+
+        // Transform data to include idx for charting
+        const transformedData = response.data.map((item, index) => ({
+          ...item,
+          idx: index,
+        }));
+
+        setEmaData(transformedData);
+        setMacdData(transformedData);
+
+        // Calculate indicator percentages from optimal params
+        const totalValue = 
+          response.optimal_params.ema_short + 
+          response.optimal_params.ema_long + 
+          response.optimal_params.macd_signal_span;
+
+        setIndicators([
+          {
+            name: "EMA Short",
+            value: response.optimal_params.ema_short,
+          },
+          {
+            name: "EMA Long",
+            value: response.optimal_params.ema_long,
+          },
+          {
+            name: "MACD Signal",
+            value: response.optimal_params.macd_signal_span,
+          },
+        ]);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to fetch data');
+        console.error('Error fetching EMA data:', err);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchData();
+  }, [ticker, startDate, endDate]);
+
+  if (error) {
+    return (
+      <section className="section-container">
+        <WaveDecoration className="top-0 left-0 w-[600px] -rotate-3" />
+        <h2 className="text-4xl md:text-6xl font-bold font-display text-center mb-12 uppercase tracking-wider z-10 text-foreground">
+          Best Strategy Trading
+        </h2>
+        <div className="flex items-center justify-center gap-3 p-6 glass-card text-red-400 z-10">
+          <AlertCircle className="w-6 h-6" />
+          <span>{error}</span>
+        </div>
+      </section>
+    );
+  }
+
+  if (loading) {
+    return (
+      <section className="section-container">
+        <WaveDecoration className="top-0 left-0 w-[600px] -rotate-3" />
+        <h2 className="text-4xl md:text-6xl font-bold font-display text-center mb-12 uppercase tracking-wider z-10 text-foreground">
+          Best Strategy Trading
+        </h2>
+        <div className="flex items-center justify-center gap-3 p-6 glass-card z-10">
+          <Loader2 className="w-6 h-6 animate-spin text-accent" />
+          <span className="text-foreground">Loading data...</span>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="section-container">
       <WaveDecoration className="top-0 left-0 w-[600px] -rotate-3" />
@@ -52,14 +124,9 @@ const BestStrategy = () => {
               <div key={ind.name}>
                 <div className="flex justify-between mb-2">
                   <span className="text-sm text-foreground">{ind.name}</span>
-                  <span className="text-sm text-muted-foreground">{ind.value}%</span>
+                  <span className="text-lg font-bold text-muted-foreground">{ind.value}</span>
                 </div>
-                <div className="w-full h-2 rounded-full bg-secondary">
-                  <div
-                    className="indicator-bar"
-                    style={{ width: `${ind.value}%` }}
-                  />
-                </div>
+      
               </div>
             ))}
           </div>
@@ -75,9 +142,9 @@ const BestStrategy = () => {
                 <XAxis dataKey="idx" stroke="hsl(215 20% 55%)" tick={false} />
                 <YAxis stroke="hsl(215 20% 55%)" />
                 <Tooltip contentStyle={{ background: "hsl(228 35% 14%)", border: "1px solid hsl(228 25% 22%)", borderRadius: "8px", color: "hsl(210 40% 96%)" }} />
-                <Line type="monotone" dataKey="price" stroke="hsl(0 0% 80%)" strokeWidth={1} dot={false} />
-                <Line type="monotone" dataKey="emaShort" stroke="hsl(230 80% 60%)" strokeWidth={1} dot={false} />
-                <Line type="monotone" dataKey="emaLong" stroke="hsl(340 80% 55%)" strokeWidth={1} dot={false} />
+                <Line type="monotone" dataKey="close" stroke="hsl(0 0% 80%)" strokeWidth={1} dot={false} name="Price" />
+                <Line type="monotone" dataKey="ema_short" stroke="hsl(230 80% 60%)" strokeWidth={1} dot={false} name="EMA Short" />
+                <Line type="monotone" dataKey="ema_long" stroke="hsl(340 80% 55%)" strokeWidth={1} dot={false} name="EMA Long" />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -90,9 +157,9 @@ const BestStrategy = () => {
                 <XAxis dataKey="idx" stroke="hsl(215 20% 55%)" tick={false} />
                 <YAxis stroke="hsl(215 20% 55%)" />
                 <Tooltip contentStyle={{ background: "hsl(228 35% 14%)", border: "1px solid hsl(228 25% 22%)", borderRadius: "8px", color: "hsl(210 40% 96%)" }} />
-                <Bar dataKey="histogram" fill="hsl(340 60% 50% / 0.5)" />
-                <Line type="monotone" dataKey="macd" stroke="hsl(230 80% 60%)" strokeWidth={1.5} dot={false} />
-                <Line type="monotone" dataKey="signal" stroke="hsl(340 80% 55%)" strokeWidth={1.5} dot={false} />
+                <Bar dataKey="macd_histogram" fill="hsl(340 60% 50% / 0.5)" name="Histogram" />
+                <Line type="monotone" dataKey="macd" stroke="hsl(230 80% 60%)" strokeWidth={1.5} dot={false} name="MACD" />
+                <Line type="monotone" dataKey="macd_signal" stroke="hsl(340 80% 55%)" strokeWidth={1.5} dot={false} name="Signal" />
               </ComposedChart>
             </ResponsiveContainer>
           </div>
